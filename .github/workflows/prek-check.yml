@@ -54,8 +54,9 @@ jobs:
       - name: Set up conda
         uses: conda-incubator/setup-miniconda@be893c923ea9cf1cf7cd510fbdde27c7e18cbdcb # v4.1.0
         with:
+          auto-activate: false
           activate-environment: ''
-          auto-activate-base: false
+          conda-remove-defaults: true
 
       - name: Run prek
         uses: j178/prek-action@ffc18817213fd6a7359ef0c4a8f3bcbc1590bee2 # v3.1.2
