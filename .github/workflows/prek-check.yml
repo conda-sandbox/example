@@ -58,13 +58,39 @@ jobs:
           activate-environment: ''
           conda-remove-defaults: true
 
-      - name: Run prek
+      # install-only so the run output can be tee'd into the job summary.
+      - name: Install prek
         uses: j178/prek-action@ffc18817213fd6a7359ef0c4a8f3bcbc1590bee2 # v3.1.2
+        # latest-known resolves from the pinned action's bundled checksums, so
+        # prek moves only when Dependabot bumps the action (latest would float).
+        with:
+          install-only: true
+          prek-version: 'latest-known'
+
+      - name: Run prek
         env:
           PREK_CONDA_INSTALLER: conda
-        with:
-          # 'latest-known' pins prek to action's bundled checksums
-          prek-version: 'latest-known'
+        run: |
+          prek run --all-files --show-diff-on-failure --color=never 2>&1 \
+            | tee "$RUNNER_TEMP/prek.log"
+
+      - name: Summarize prek output
+        if: failure()
+        run: |
+          if test -s "$RUNNER_TEMP/prek.log"; then
+            {
+              echo '## Prek'
+              echo
+              echo '```'
+              lines=$(wc -l < "$RUNNER_TEMP/prek.log")
+              if test "$lines" -gt 400; then
+                echo "_Showing the last 400 of ${lines} lines._"
+                echo
+              fi
+              tail --lines=400 "$RUNNER_TEMP/prek.log"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       # Hand the fixes to prek-autofix.yml as a patch. Staging is local to the
       # ephemeral runner; nothing is committed or pushed here.
