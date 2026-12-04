@@ -71,6 +71,9 @@ jobs:
         env:
           PREK_CONDA_INSTALLER: conda
         run: |
+          # pipefail: the default bash shell does not propagate prek's exit
+          # status through `tee`.
+          set -o pipefail
           prek run --all-files --show-diff-on-failure --color=never 2>&1 \
             | tee "$RUNNER_TEMP/prek.log"
 
