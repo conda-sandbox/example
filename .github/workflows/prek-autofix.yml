@@ -39,26 +39,34 @@ jobs:
     steps:
       - name: Resolve pull request
         id: pr
+        env:
+          HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           # template-files-raw [%- raw %]
           triggered=false
-          pr=$(gh api "repos/${GH_REPO}/commits/${HEAD_SHA}/pulls" \
-            --jq 'map(select(.state == "open")) | .[0] // empty')
-          if [[ -n "$pr" ]]; then
+          # The commits/<sha>/pulls endpoint returns nothing for fork commits,
+          # so filter open pull requests by their head instead.
+          if [[ -n "${HEAD_OWNER:-}" && -n "${HEAD_BRANCH:-}" ]]; then
+            pr=$(gh api --method GET "repos/${GH_REPO}/pulls" \
+              -f state=open -f "head=${HEAD_OWNER}:${HEAD_BRANCH}" \
+              | jq --arg sha "$HEAD_SHA" \
+                'map(select(.head.sha == $sha)) | .[0] // empty')
+          fi
+          if [[ -n "${pr:-}" ]]; then
             labels=$(jq --raw-output '[.labels[].name] | join(",")' <<< "$pr")
-            sha=$(jq --raw-output '.head.sha' <<< "$pr")
-            if [[ ",${labels}," == *",prek::autofix,"* && "$sha" == "$HEAD_SHA" ]]; then
+            if [[ ",${labels}," == *",prek::autofix,"* ]]; then
               triggered=true
               {
                 echo "number=$(jq --raw-output '.number' <<< "$pr")"
                 echo "head_repo=$(jq --raw-output '.head.repo.full_name' <<< "$pr")"
                 echo "head_branch=$(jq --raw-output '.head.ref' <<< "$pr")"
-                echo "head_sha=${sha}"
+                echo "head_sha=$(jq --raw-output '.head.sha' <<< "$pr")"
               } >> "$GITHUB_OUTPUT"
             fi
           fi
           echo "triggered=${triggered}" >> "$GITHUB_OUTPUT"
-          # template-files-endraw [%- endraw ]
+          # template-files-endraw [%- endraw %]
 
       - name: Create app token
         id: app
@@ -109,7 +117,7 @@ jobs:
           fi
           echo "valid=${valid}" >> "$GITHUB_OUTPUT"
           echo "reason=${reason}" >> "$GITHUB_OUTPUT"
-          # template-files-endraw [%- endraw ]
+          # template-files-endraw [%- endraw %]
 
       - name: Push fixes
         id: push
@@ -149,7 +157,7 @@ jobs:
           fi
           echo "pushed=${pushed}" >> "$GITHUB_OUTPUT"
           echo "reason=${reason}" >> "$GITHUB_OUTPUT"
-          # template-files-endraw [%- endraw ]
+          # template-files-endraw [%- endraw %]
 
       - name: Report
         if: >-
@@ -194,4 +202,4 @@ jobs:
               ;;
           esac
           gh pr comment "$PR" --body "$body"
-          # template-files-endraw [%- endraw ]
+          # template-files-endraw [%- endraw %]
