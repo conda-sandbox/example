@@ -75,6 +75,17 @@ jobs:
           git add --all
           git diff --binary --cached --no-color > "${RUNNER_TEMP}/prek.patch"
 
+      # Annotations are part of the check run, so this stays read-only.
+      - name: Suggest autofix
+        if: >-
+          failure()
+          && github.event_name == 'pull_request'
+          && !contains(github.event.pull_request.labels.*.name, 'prek::autofix')
+        run: |
+          if test -s "$RUNNER_TEMP/prek.patch"; then
+            echo "::error title=Prek fixes available::Add the prek::autofix label to this pull request to have the bot push these fixes."
+          fi
+
       - name: Upload fixes
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
