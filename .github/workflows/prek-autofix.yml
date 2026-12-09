@@ -91,11 +91,18 @@ jobs:
             id=$(jq --raw-output '.id' <<< "$run")
             artifacts=$(gh api --paginate --slurp \
               "repos/${GH_REPO}/actions/runs/${id}/artifacts" | jq '[.[].artifacts[]]')
+            jobs=$(gh api "repos/${GH_REPO}/actions/runs/${id}/jobs")
+            url=$(jq --raw-output \
+              '[.jobs[] | select(.conclusion == "failure")] | first | .html_url // empty' \
+              <<< "$jobs")
+            if [[ -z "$url" ]]; then
+              url=$(jq --raw-output '.jobs[0].html_url // empty' <<< "$jobs")
+            fi
             age=$(( $(date +%s) - $(date --date="$(jq --raw-output '.updated_at' <<< "$run")" +%s) ))
             {
               echo "id=${id}"
               echo "conclusion=$(jq --raw-output '.conclusion' <<< "$run")"
-              echo "url=$(jq --raw-output '.html_url' <<< "$run")"
+              echo "url=${url}"
               echo "artifact_id=$(jq --raw-output \
                 '[.[] | select(.name == "prek-fixes" and (.expired | not))] | first | .id // empty' \
                 <<< "$artifacts")"
