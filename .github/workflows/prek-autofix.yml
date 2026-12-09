@@ -37,6 +37,8 @@ jobs:
       pull-requests: read # resolve the pull request by head commit
     env:
       AUTOFIX_LABEL: prek::autofix
+      # Branch protection should require this status, not the Prek workflow check.
+      STATUS_CONTEXT: prek
       GH_REPO: ${{ github.repository }}
       GH_TOKEN: ${{ github.token }}
       HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
@@ -48,7 +50,8 @@ jobs:
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           # template-files-raw [%- raw %]
-          triggered=false
+          number=
+          autofix=false
           # The commits/<sha>/pulls endpoint returns nothing for fork commits,
           # so filter open pull requests by their head instead.
           if [[ -n "${HEAD_OWNER:-}" && -n "${HEAD_BRANCH:-}" ]]; then
@@ -58,23 +61,24 @@ jobs:
                 'map(select(.head.sha == $sha)) | .[0] // empty')
           fi
           if [[ -n "${pr:-}" ]]; then
+            number=$(jq --raw-output '.number' <<< "$pr")
             labels=$(jq --raw-output '[.labels[].name] | join(",")' <<< "$pr")
             if [[ ",${labels}," == *",${AUTOFIX_LABEL},"* ]]; then
-              triggered=true
-              {
-                echo "number=$(jq --raw-output '.number' <<< "$pr")"
-                echo "head_repo=$(jq --raw-output '.head.repo.full_name' <<< "$pr")"
-                echo "head_branch=$(jq --raw-output '.head.ref' <<< "$pr")"
-                echo "head_sha=$(jq --raw-output '.head.sha' <<< "$pr")"
-              } >> "$GITHUB_OUTPUT"
+              autofix=true
             fi
+            {
+              echo "number=${number}"
+              echo "autofix=${autofix}"
+              echo "head_repo=$(jq --raw-output '.head.repo.full_name' <<< "$pr")"
+              echo "head_branch=$(jq --raw-output '.head.ref' <<< "$pr")"
+              echo "head_sha=$(jq --raw-output '.head.sha' <<< "$pr")"
+            } >> "$GITHUB_OUTPUT"
           fi
-          echo "triggered=${triggered}" >> "$GITHUB_OUTPUT"
           # template-files-endraw [%- endraw %]
 
       - name: Find check run
         id: check
-        if: steps.pr.outputs.triggered == 'true'
+        if: steps.pr.outputs.number != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -103,7 +107,7 @@ jobs:
       - name: Create app token
         id: app
         if: >-
-          steps.pr.outputs.triggered == 'true'
+          steps.pr.outputs.number != ''
           && steps.check.outputs.id != ''
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -118,7 +122,7 @@ jobs:
 
       - name: Mark autofix running
         if: >-
-          steps.pr.outputs.triggered == 'true'
+          steps.pr.outputs.autofix == 'true'
           && steps.check.outputs.conclusion == 'failure'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
@@ -127,14 +131,14 @@ jobs:
         run: |
           gh api "repos/${GH_REPO}/statuses/${SHA}" \
             -f state=pending \
-            -f context="$AUTOFIX_LABEL" \
+            -f context="$STATUS_CONTEXT" \
             -f description="Applying prek fixes" \
             -f target_url="$TARGET_URL"
 
       - name: Download fixes
         id: download
         if: >-
-          steps.pr.outputs.triggered == 'true'
+          steps.pr.outputs.autofix == 'true'
           && steps.check.outputs.conclusion == 'failure'
           && steps.check.outputs.artifact_id != ''
         continue-on-error: true
@@ -149,7 +153,7 @@ jobs:
       - name: Validate patch
         id: patch
         if: >-
-          steps.pr.outputs.triggered == 'true'
+          steps.pr.outputs.autofix == 'true'
           && steps.check.outputs.conclusion == 'failure'
         env:
           PATCH: ${{ runner.temp }}/prek-fixes/prek.patch
@@ -222,12 +226,13 @@ jobs:
       - name: Report
         if: >-
           always()
-          && steps.pr.outputs.triggered == 'true'
+          && steps.pr.outputs.number != ''
           && steps.check.outputs.id != ''
           && steps.app.outcome == 'success'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           AGE: ${{ steps.check.outputs.age }}
+          AUTOFIX: ${{ steps.pr.outputs.autofix }}
           CHECK_RUN_ID: ${{ steps.check.outputs.id }}
           CONCLUSION: ${{ steps.check.outputs.conclusion }}
           DOWNLOAD: ${{ steps.download.outcome }}
@@ -239,18 +244,23 @@ jobs:
           TARGET_URL: ${{ steps.check.outputs.url }}
         run: |
           # template-files-raw [%- raw %]
-          if [[ "$DOWNLOAD" != "success" && "$AGE" -gt 90000 ]]; then
-            gh api --method POST \
-              "repos/${GH_REPO}/actions/runs/${CHECK_RUN_ID}/rerun-failed-jobs"
-            exit 0
+          if [[ "$AUTOFIX" == "true" ]]; then
+            if [[ "$DOWNLOAD" != "success" && "$AGE" -gt 90000 ]]; then
+              gh api --method POST \
+                "repos/${GH_REPO}/actions/runs/${CHECK_RUN_ID}/rerun-failed-jobs"
+              exit 0
+            fi
+            gh pr edit "$PR" --remove-label "$AUTOFIX_LABEL" || true
           fi
-          gh pr edit "$PR" --remove-label "$AUTOFIX_LABEL" || true
           if [[ "$PUSHED" == "true" ]]; then
             state=success sha="$NEW_SHA"
             description="Pushed prek fixes in ${NEW_SHA:0:7}"
           elif [[ "$CONCLUSION" == "success" ]]; then
             state=success sha="$HEAD_SHA"
-            description="Prek passes; nothing to autofix"
+            description="Prek passes"
+          elif [[ "$AUTOFIX" != "true" ]]; then
+            state=failure sha="$HEAD_SHA"
+            description="Prek failed; add the ${AUTOFIX_LABEL} label or run prek locally"
           else
             state=failure sha="$HEAD_SHA"
             if [[ "$DOWNLOAD" != "success" ]]; then
@@ -274,7 +284,7 @@ jobs:
           fi
           gh api "repos/${GH_REPO}/statuses/${sha}" \
             -f state="$state" \
-            -f context="$AUTOFIX_LABEL" \
+            -f context="$STATUS_CONTEXT" \
             -f description="$description" \
             -f target_url="$TARGET_URL"
           # template-files-endraw [%- endraw %]
