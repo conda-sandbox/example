@@ -1,0 +1,3 @@
+alpha
+line with trailing whitespace
+omega
