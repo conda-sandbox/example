@@ -103,7 +103,7 @@ jobs:
             message="Run \`prek run --all-files\` locally and push the fixes."
           elif test "${AUTOFIX_REQUESTED}" = "true"; then
             level=notice title="Prek autofix queued"
-            message="The \`${AUTOFIX_LABEL}\` label is set; the bot will push the fixes."
+            message="The \`${AUTOFIX_LABEL}\` label is set; the bot will attempt to push the fixes."
           elif test -s "$RUNNER_TEMP/prek.patch"; then
             level=warning title="Prek fixes available"
             message="Add the \`${AUTOFIX_LABEL}\` label to this pull request to have the bot push these fixes."
