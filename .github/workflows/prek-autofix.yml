@@ -261,30 +261,30 @@ jobs:
           fi
           if [[ "$PUSHED" == "true" ]]; then
             state=success sha="$NEW_SHA"
-            description="Pushed prek fixes in ${NEW_SHA:0:7}"
+            description="Pushed prek fixes in \`${NEW_SHA:0:7}\`"
           elif [[ "$CONCLUSION" == "success" ]]; then
             state=success sha="$HEAD_SHA"
             description="Prek passes"
           elif [[ "$AUTOFIX" != "true" ]]; then
             state=failure sha="$HEAD_SHA"
-            description="Prek failed; add the ${AUTOFIX_LABEL} label or run prek locally"
+            description="Prek failed; add the \`${AUTOFIX_LABEL}\` label or run \`prek run --all-files\` locally"
           else
             state=failure sha="$HEAD_SHA"
             if [[ "$DOWNLOAD" != "success" ]]; then
-              description="Patch unavailable; run prek locally"
+              description="Patch unavailable; run \`prek run --all-files\` locally"
             else
               case "$REASON" in
                 workflows)
-                  description="Fixes touch .github/workflows; run prek locally"
+                  description="Fixes touch \`.github/workflows\`; run \`prek run --all-files\` locally"
                   ;;
                 stale)
-                  description="Branch moved during the check; re-add the label"
+                  description="Branch moved during the check; re-add the \`${AUTOFIX_LABEL}\` label"
                   ;;
                 push-failed)
-                  description="Push denied; enable Allow edits by maintainers, then re-add the label"
+                  description="Push denied; enable Allow edits by maintainers, then re-add the \`${AUTOFIX_LABEL}\` label"
                   ;;
                 *)
-                  description="Prek found issues the bot cannot fix; run prek locally"
+                  description="Prek found issues the bot cannot fix; run \`prek run --all-files\` locally"
                   ;;
               esac
             fi
